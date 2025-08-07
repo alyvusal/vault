@@ -1,0 +1,93 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example-vault-agent-config
+data:
+  vault-agent-config.hcl: |
+    # Comment this out if running as sidecar instead of initContainer
+    exit_after_auth = true
+
+    pid_file = "/home/vault/pidfile"
+
+    auto_auth {
+        method "kubernetes" {
+            mount_path = "auth/kubernetes"
+            config = {
+                role = "nginx"
+            }
+        }
+
+        sink "file" {
+            config = {
+                path = "/home/vault/.vault-token"
+            }
+        }
+    }
+
+    template {
+        destination = "/etc/secrets/index.html"
+        contents = <<EOT
+    <html>
+    <body>
+    <p>Some secrets:</p>
+    {{- with secret "secret/data/myapp/config" }}
+    <ul>
+    <li><pre>username: {{ .Data.data.username }}</pre></li>
+    <li><pre>password: {{ .Data.data.password }}</pre></li>
+    </ul>
+    {{ end }}
+    </body>
+    </html>
+    EOT
+    }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nginx-auto-auth
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: vault-agent-example
+spec:
+  serviceAccountName: nginx-auto-auth
+  volumes:
+    - configMap:
+        items:
+          - key: vault-agent-config.hcl
+            path: vault-agent-config.hcl
+        name: example-vault-agent-config
+      name: config
+    - emptyDir: {}
+      name: shared-data
+
+  initContainers:
+    - args:
+        - agent
+        - -config=/etc/vault/vault-agent-config.hcl
+        - -log-level=debug
+      env:
+        - name: VAULT_ADDR
+          value: http://vault.vault.svc:8200
+        # - name: VAULT_ADDR
+        #   value: https://vault.vault.svc:8200
+        # - name: VAULT_SKIP_VERIFY
+        #   value: "true"
+      image: hashicorp/vault:1.19.0
+      name: vault-agent
+      volumeMounts:
+        - mountPath: /etc/vault
+          name: config
+        - mountPath: /etc/secrets
+          name: shared-data
+
+  containers:
+    - image: nginx
+      name: nginx-container
+      ports:
+        - containerPort: 80
+      volumeMounts:
+        - mountPath: /usr/share/nginx/html
+          name: shared-data

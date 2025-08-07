@@ -1,0 +1,17 @@
+[Unit]
+Description="An Open Source Snapshot Service for Raft"
+Documentation=https://github.com/Lucretius/vault_raft_snapshot_agent/
+Requires=network-online.target
+After=network-online.target
+ConditionFileNotEmpty=/etc/vault.d/snapshot.json
+[Service]
+Type=simple
+User=vault
+Group=vault
+ExecStart=/usr/local/bin/vault_raft_snapshot_agent
+ExecReload=/usr/local/bin/vault_raft_snapshot_agent
+KillMode=process
+Restart=on-failure
+LimitNOFILE=65536
+[Install]
+WantedBy=multi-user.target

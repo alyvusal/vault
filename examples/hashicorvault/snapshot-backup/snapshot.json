@@ -1,0 +1,15 @@
+{
+   "addr":"http://192.168.0.3:8200",
+   "retain":5,
+   "frequency":"30s",
+   "role_id": "9946cdef-51c3-d69a-5354-589d3168378f",
+   "secret_id":"c3064f35-c5bd-175b-0848-b59f59a7aa83",
+   "aws_storage":{
+      "access_key_id":"AKIAIOSFODNN7EXAMPLE",
+      "secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "s3_region":"us-east-1",
+      "s3_bucket":"mybucket",
+      "s3_endpoint":"http://192.168.0.4:9000",
+      "s3_force_path_style":true
+   }
+}

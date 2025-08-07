@@ -1,0 +1,129 @@
+- name: Install base requirements
+  hosts: all
+  become: yes
+  vars_files:
+    - vars/variables.yml
+  tasks:
+    - name: Include "Install chronyd time service" tasks
+      include_tasks:
+        file: include_tasks/chronyd.yml
+        apply:
+          tags:
+            - ntp
+      tags: ntp
+      when: new_cluster
+    - name: Include "Apply security hardening" tasks
+      include_tasks:
+        file: include_tasks/hardening.yml
+        apply:
+          tags:
+            - hardening
+      tags: hardening
+      when: new_cluster
+    - name: Include "Install Vault" tasks
+      include_tasks:
+        file: include_tasks/installvault.yml
+        apply:
+          tags:
+            - install
+      tags: install
+      when: new_cluster
+  handlers:
+    - name: restart chronyd
+      service: name="chronyd" state="restarted"
+    - name: apply sysctl
+      command: sysctl --system
+    - name: reboot machine
+      reboot: reboot_timeout="3600"
+    - name: restart vault
+      systemd: name=vault state=restarted
+
+- name: Install Transit Secrets Engine
+  hosts: transitsecretsengine
+  become: yes
+  vars_files:
+    - vars/variables.yml
+  tasks:
+    - name: Include "Install and enbale Transit Secrets Engine" tasks
+      include_tasks:
+        file: include_tasks/transitengine.yml
+        apply:
+          tags:
+            - transit
+      tags: transit
+      when: new_cluster
+
+- name: Setup Vault Servers
+  hosts: vaultserver
+  become: yes
+  vars_files:
+    - vars/variables.yml
+  tasks:
+    - name: Include "Setup Vault" tasks
+      include_tasks:
+        file: include_tasks/setupvault.yml
+        apply:
+          tags:
+            - setup
+      tags: setup
+      when: new_cluster
+  handlers:
+    - name: restart vault
+      systemd: name=vault state=restarted
+
+- name: Initialize Vault
+  hosts: vaultinit
+  become: yes
+  vars_files:
+    - vars/variables.yml
+  tasks:
+    - name: Include "Initialize Vault" tasks
+      include_tasks:
+        file: include_tasks/initvault.yml
+        apply:
+          tags:
+            - init
+      tags: init
+      when: new_cluster
+
+- name: Join standby Vault nodes
+  hosts: vaultstandby
+  become: yes
+  vars_files:
+    - vars/variables.yml
+  tasks:
+    - name: Include "Join standby Vault nodes" tasks
+      include_tasks:
+        file: include_tasks/joinnodes.yml
+        apply:
+          tags:
+            - join
+      tags: join
+
+- name: Check cluster state
+  hosts: vaultinit
+  become: yes
+  vars_files:
+    - vars/variables.yml
+  tasks:
+    - name: Include "Cluster" tasks
+      include_tasks:
+        file: include_tasks/cluster.yml
+        apply:
+          tags:
+            - cluster
+      tags: cluster
+
+- name: Check cluster state
+  hosts: vaultstandby
+  become: yes
+  vars_files:
+    - vars/variables.yml
+  tasks:
+    - name: Include "Standby Node Test" tasks
+      include_tasks:
+        file: include_tasks/test.yml
+        apply:
+          tags:
+            - test
+      tags: test

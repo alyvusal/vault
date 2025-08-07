@@ -1,0 +1,21 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: devwebapp
+  namespace: default
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: devwebapp
+  labels:
+    app: devwebapp
+spec:
+  serviceAccountName: devwebapp
+  containers:
+    - name: devwebapp
+      image: burtlo/devwebapp-ruby:k8s
+      env:
+        - name: VAULT_ADDR
+          value: "https://vault.vault.svc:8200"

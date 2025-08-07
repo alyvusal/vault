@@ -1,0 +1,19 @@
+{#
+This configuration will be same for all nodes
+#}
+ui = true
+listener "tcp" {
+  address          = "0.0.0.0:8200"
+  tls_disable      = "true"
+}
+
+storage "mysql" {
+  ha_enabled = "true"
+  address = "vault-db.example.com:3306"
+  username = "user"
+  password = "password"
+  database = "vault"
+  redirect_addr = "http://vault.example.com"
+  api_addr = "http://vault.example.com"
+  cluster_addr = "http://vault-internal.*com.:8201"
+}

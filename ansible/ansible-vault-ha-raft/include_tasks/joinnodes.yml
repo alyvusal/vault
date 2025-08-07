@@ -1,0 +1,29 @@
+- name: Transit _ Reading root token
+  command: cat {{ output.folder }}/{{ output.transit_server }}/{{ output.root_keys }}/rootkey
+  register: transit_root_token
+  delegate_to: localhost
+  become: no
+- name: Reading unseal key contents
+  command: cat {{item}}
+  register: unseal_keys
+  with_fileglob: "{{ output.folder }}/{{ output.vault_server }}/{{ output.unseal_keys }}/*"
+  delegate_to: localhost
+  become: no
+- name: Join standby node to leader
+  command: vault operator raft join "{{ protocol }}://{{ vault.leader_ip }}:{{ vault.api_port }}"
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  register: joinstatus
+- name: Show join status
+  debug: var=joinstatus.stdout_lines
+- name: Unseal vault with unseal keys
+  command: vault operator unseal {{ item.stdout }}
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  with_items: "{{ unseal_keys.results }}"

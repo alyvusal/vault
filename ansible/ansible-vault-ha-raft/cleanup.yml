@@ -1,0 +1,45 @@
+- name: Cleanup of Vault deployment
+  hosts: all
+  become: yes
+  vars_files:
+    - vars/variables.yml
+  tasks:
+    - name: Stop Vault service
+      systemd:
+        state: stopped
+        daemon_reload: yes
+        name: vault
+        enabled: no
+        masked: no
+    - name: Remove Vault data folder (/opt/vault)
+      file:
+        path: /opt/vault
+        state: absent
+    - name: Remove Vault config folder (/etc/vault.d)
+      file:
+        path: /etc/vault.d
+        state: absent
+    - name: Remove Vault package
+      dnf:
+        name:
+          - vault-{{ vault_version }}.x86_64
+        state: absent
+        autoremove: true
+      when: hardclean
+    - name: Remove Vault repo
+      file:
+        path: /etc/yum.repos.d/hashicorp.repo
+        state: absent
+      when: hardclean
+    - name: Remoev unused dependency packages
+      command: dnf clean all
+      when: hardclean
+
+- name: Cleanup of Vault deployment
+  hosts: localhost
+  become: no
+  tasks:
+    - name: Remove Vault output folder
+      file:
+        path: output
+        state: absent

@@ -1,0 +1,185 @@
+- name: Create Vault directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: vault
+    group: vault
+    mode: '0755'
+  with_items:
+    - "{{ vault.data_dir }}/data"
+    - "{{ vault.data_dir }}/tls"
+    - "{{ vault.config_dir }}"
+- name: Copy certificate
+  copy:
+    src: files/{{ item }}
+    dest: "{{ vault.data_dir }}/tls/{{ item }}"
+    owner: vault
+    group: vault
+    mode: '0644'
+    force: yes
+  with_items:
+    - "{{ vault.ca_name }}.{{ vault.cert_ext }}"
+    - "{{ vault.cert_name}}.{{ vault.cert_ext }}"  
+- name: Copy certificate key
+  copy:
+    src: files/vault.key
+    dest: "{{ vault.data_dir }}/tls/{{ vault.cert_name }}.{{ vault.cert_key_ext }}"
+    owner: vault
+    group: vault
+    mode: '0600'
+    force: yes  
+- name: Copy Transit Service Engine Vault service config file
+  template:
+    src: vault-transit.hcl.j2
+    dest: "{{ vault.config_dir }}/vault.hcl"
+    owner: vault
+    group: vault
+    mode: '0644'
+- name: Restart and enable vault service
+  systemd:
+    state: restarted
+    daemon_reload: yes
+    name: vault
+    enabled: yes
+    masked: no  
+- name: Transit _ Check if Vault initialized
+  command: vault operator init -status
+  # - 0 - Vault is initialized
+  # - 2 - Vault is not initialized
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  register: vault_init_status
+  changed_when: false
+  ignore_errors: yes
+- name: Transit _ Show Vault init status
+  debug: var=vault_init_status.stdout_lines  
+- name: Transit _ Check if Vault sealed
+  command: vault status
+  # - 0 - unsealed
+  # - 1 - error
+  # - 2 - sealed
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "table" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  register: vault_seal_status
+  ignore_errors: yes
+  when: vault_init_status.rc == 0
+- name: Transit _ Show Vault seal status
+  debug: var=vault_seal_status.stdout_lines
+- name: Transit _ Create unseal directories
+  file:
+    path: "{{ output.folder }}/{{ output.transit_server }}/{{ output.unseal_keys }}"
+    state: directory
+  become: no  
+  delegate_to: localhost
+  when: vault_init_status.rc != 0
+- name: Transit _ Create root key directories
+  file:
+    path: "{{ output.folder }}/{{ output.transit_server }}/{{ output.root_keys }}"
+    state: directory
+  become: no  
+  delegate_to: localhost
+  when: vault_init_status.rc != 0
+- name: Transit _ Initialize the vault
+  command: vault operator init -key-shares={{ vault.key_shares }} -key-threshold={{ vault.key_threshold }}
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  register: vault_init_results
+  when: vault_init_status.rc != 0
+- name: Transit _ Show initialize output
+  debug: var=vault_init_results
+  when: vault_init_status.rc != 0
+- name: Transit _ Parse output of vault init and set init fact
+  set_fact:
+    transitengine_init_parsed: "{{ vault_init_results.stdout|from_json }}"
+  when: vault_init_status.rc != 0
+- name: Transit _ Parse output of vault init and set custom fact
+  set_fact:
+    transitengine_init_parsed: '{ "status" : "Vault is already initialized" }'
+  when: vault_init_status.rc == 0
+- name: Transit _ Write unseal keys to files
+  copy:
+    dest: "{{ output.folder }}/{{ output.transit_server }}/{{ output.unseal_keys }}/unseal_key_{{ item.0 }}"
+    content: "{{ item.1 }}"
+  with_indexed_items: "{{ transitengine_init_parsed.unseal_keys_hex }}"
+  delegate_to: localhost
+  when: vault_init_status.rc != 0
+- name: Transit _ Write root token to file
+  copy:
+    content: "{{ transitengine_init_parsed.root_token }}"
+    dest: "{{ output.folder }}/{{ output.transit_server }}/{{ output.root_keys }}/rootkey"
+  delegate_to: localhost
+  when: vault_init_status.rc != 0
+- name: Transit _ Reading unseal key contents
+  command: cat {{item}}
+  register: unseal_keys
+  with_fileglob: "{{ output.folder }}/{{ output.transit_server }}/{{ output.unseal_keys }}/*"
+  delegate_to: localhost
+  become: no
+  when: unseal_always
+- name: Transit _ Unseal vault with unseal keys
+  command: vault operator unseal {{ item.stdout }}
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  with_items: "{{ unseal_keys.results }}"
+  when: unseal_always
+- name: Transit _ Reading root token
+  command: cat {{ output.folder }}/{{ output.transit_server }}/{{ output.root_keys }}/rootkey
+  register: transit_root_token
+  delegate_to: localhost
+  become: no
+- name: Transit _ Vault login
+  command: vault login token={{ transit_root_token.stdout }}
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+- name: Transit _ Check if Transit Secret Engine is enabled
+  command: vault secrets list
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "table" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  register: TransitEngineStatus
+- name: Transit _ Enable Transit Secret Engine
+  command: vault secrets enable transit
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  when: '"transit" not in TransitEngineStatus.stdout'
+- name: Transit _ Creating a key to auto-unseal vault cluster
+  # -force
+  #   Allow the operation to continue with no key=value pairs. This allows
+  #   writing to keys that do not need or expect data. This is aliased as
+  #   "-f". The default is false.
+  command: vault write -f transit/keys/unseal_key
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "table" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+- name: Transit _ Read to auto-unseal vault cluster
+  command: vault read transit/keys/unseal_key
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  register: transit_key
+- name: Show Transit key
+  debug: var=transit_key.stdout

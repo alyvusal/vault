@@ -1,0 +1,48 @@
+ui            = {{ vault.ui }}
+cluster_name  = "{{ vault.clustername }}"
+api_addr      = "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+cluster_addr  = "{{ protocol }}://{{ ansible_host }}:{{ vault.cluster_port }}"
+disable_mlock = true
+
+listener "tcp" {
+  tls_disable      = {{ disable_tls }}
+  address          = "{{ ansible_host }}:{{ vault.api_port }}"
+  cluster_address  = "{{ ansible_host }}:{{ vault.cluster_port }}"
+  tls_cert_file    = "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+  tls_key_file     = "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_key_ext }}"
+}
+
+storage "raft" {
+  path    = "{{ vault.data_dir }}/data"
+  node_id = "{{ inventory_hostname }}"
+{#
+{% for host in groups['vaultserver'] %}
+  retry_join {
+    leader_api_addr = "https://{{ host }}:{{ vault_api_port }}"
+  }
+{% if not loop.last %}
+{% endif %}
+{% endfor %}
+#}
+}
+
+seal "transit" {
+  address            = "{{ protocol }}://{{ vault.transit_addr }}:{{ vault.api_port }}"
+  # token is read from transit root token
+  token              = "{{ transit_root_token.stdout }}"
+  disable_renewal    = "false"
+
+  key_name           = "unseal_key"
+  mount_path         = "transit/"
+
+  tls_ca_cert        = "{{ vault.data_dir }}/tls/{{ vault.ca_name}}.{{ vault.cert_ext }}"
+  tls_client_cert    = "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+  tls_client_key     = "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_key_ext }}"
+  tls_server_name    = "{{ inventory_hostname }}"
+  tls_skip_verify    = "{{ skip_tls_verify }}"
+}
+
+telemetry {
+  prometheus_retention_time = "30s"
+  disable_hostname = true
+}

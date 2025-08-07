@@ -1,0 +1,72 @@
+API_VERSION = "2"
+BOX_NAME    = "centos/8"
+NETWORK     = "192.168.33"
+CPU         = 1
+RAM         = 2048
+IPSTART     = 40
+DOMAIN      = "cluster.local"
+PRIVATE_KEY = "~/.ssh/id_rsa"
+PUBLIC_KEY  = "~/.ssh/id_rsa.pub"
+GROUP_NAME  = "vault"
+N           = 4 # node count
+TIMEZONE    = "Asia/Baku"
+HOSTNAME    = "vault"
+VM_HOME     = "/depo/vm/virtualbox"
+
+$script = <<-SCRIPT
+echo [TASK 1] Enabling password authentication
+sudo sed -i 's/PasswordAuthentication no/PasswordAuthentication yes/' /etc/ssh/sshd_config
+sudo systemctl restart sshd
+
+ROOT_DISK_DEVICE="/dev/sda"
+echo "[TASK 2] Increasing disk size of $ROOT_DISK_DEVICE to available maximum"
+ROOT_FS_SIZE=`df -h / | sed -n 2p | awk '{print $2;}'`
+
+sudo fdisk $ROOT_DISK_DEVICE <<EOF
+d
+n
+p
+1
+2048
+
+n
+w
+EOF
+
+sudo partprobe
+sudo xfs_growfs /
+ROOT_FS_SIZE=`df -h / | sed -n 2p | awk '{print $2;}'`
+echo "The root file system (/) has a size of $ROOT_FS_SIZE"
+SCRIPT
+
+Vagrant.configure(API_VERSION) do |config|
+
+  config.vm.box = BOX_NAME
+  config.ssh.insert_key = false
+  config.ssh.private_key_path = [PRIVATE_KEY, "~/.vagrant.d/insecure_private_key"]
+  config.vm.provision "file", source: PUBLIC_KEY, destination: "~/.ssh/authorized_keys"
+  config.vm.provision "shell", inline: $script
+  config.disksize.size = '100GB'
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+  #config.vm.synced_folder "/tmp/vagrant", "/tmp/vagrant" # create /tmp/vagrant on your host
+
+  (1..N).each do |i|
+    config.vm.define "#{HOSTNAME}#{i}", autostart: true do |node|
+        node.vm.hostname = "#{HOSTNAME}#{i}"
+        node.vm.network "private_network", ip: "#{NETWORK}.#{i + IPSTART}"
+        node.vm.provider "virtualbox" do |vb|
+          vb.name = "#{HOSTNAME}#{i}"
+          vb.cpus = CPU
+          vb.memory = RAM
+          vb.customize ["modifyvm", :id, "--groups", "/#{GROUP_NAME}"]
+          extra_disk = "#{VM_HOME}/#{GROUP_NAME}/#{HOSTNAME}#{i}/extra_disk.vdi"
+          unless File.exist?(extra_disk)
+            vb.customize [ "createmedium", "disk", "--filename", extra_disk,
+                           "--format", "vdi", "--size", 1024 * 100 ] # 100GB
+          end
+          vb.customize [ "storageattach", :id , "--storagectl", "IDE", "--port", "0",
+                         "--device", "1", "--type", "hdd", "--medium", extra_disk ]
+        end
+    end
+  end
+end

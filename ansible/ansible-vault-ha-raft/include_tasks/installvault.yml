@@ -1,0 +1,27 @@
+- name: Add IP address of all hosts to all hosts
+  lineinfile:
+    dest: /etc/hosts
+    regexp: '.*{{ item }}$'
+    line: "{{ hostvars[item].ansible_host }} {{item}}"
+    state: present
+  when: hostvars[item].ansible_host is defined
+  with_items: "{{ groups.all }}"
+- name: Get hashicorp vault repo file
+  get_url:
+    url: https://rpm.releases.hashicorp.com/RHEL/hashicorp.repo
+    dest: /etc/yum.repos.d/hashicorp.repo
+    owner: 'root'
+    group: 'root'
+    mode: '0644'
+- name: Install vault opensource
+  dnf:
+    name:
+      - vault-{{ vault.version }}.x86_64
+    state: installed
+  when: not vault.enterprise
+- name: Install vault enterprise
+  dnf:
+    name:
+      - vault-enterprise-{{ vault.version }}+ent-1.x86_64
+    state: installed
+  when: vault.enterprise

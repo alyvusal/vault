@@ -1,0 +1,14 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-sa-full
+  namespace: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: vault-sa-full-secret
+  annotations:
+    kubernetes.io/service-account.name: vault-sa-full
+type: kubernetes.io/service-account-token

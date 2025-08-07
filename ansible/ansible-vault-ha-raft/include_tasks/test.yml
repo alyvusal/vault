@@ -1,0 +1,40 @@
+- name: Reading root token
+  command: cat {{ output.folder }}/{{ output.vault_server }}/{{ output.root_keys }}/rootkey
+  register: root_token
+  delegate_to: localhost
+  become: no
+- name: Vault login
+  command: vault login token={{ root_token.stdout }}
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+- name: Ensure joined node can auth and enable secret engine
+  command: vault secrets enable -path=test-kv2 -version=2 kv
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  when: inventory_hostname == "vault2"
+- name: Ensure joined node can auth and Write
+  command: vault kv put test-kv2/apikey webapp=ABB39KKPTWOR832JGNLS02
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  when: inventory_hostname == "vault2"
+- name: Ensure joined node can auth and Read
+  command: vault kv get test-kv2/apikey
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "table" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  when: inventory_hostname == "vault3"
+  register: test_key_info
+- name: Show output of test key read
+  debug: var=test_key_info.stdout_lines
+  when: inventory_hostname == "vault3"

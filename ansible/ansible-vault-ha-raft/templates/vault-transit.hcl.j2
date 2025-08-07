@@ -1,0 +1,16 @@
+ui            = {{ vault.ui }}
+disable_mlock = true
+
+listener "tcp" {
+  address          = "{{ ansible_host }}:{{ vault.api_port }}"
+  tls_disable      = {{ disable_tls }}
+  tls_cert_file    = "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+  tls_key_file     = "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_key_ext }}"
+}
+
+{# storage "inmem" {} #}
+storage "file" {
+  path    = "{{ vault.data_dir }}/data"
+  node_id = "{{ inventory_hostname }}"
+}
+

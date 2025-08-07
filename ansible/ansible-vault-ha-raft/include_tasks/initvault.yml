@@ -1,0 +1,99 @@
+- name: Transit _ Reading root token
+  command: cat {{ output.folder }}/{{ output.transit_server }}/{{ output.root_keys }}/rootkey
+  register: transit_root_token
+  delegate_to: localhost
+  become: no
+- name: Check if Vault initialized
+  command: vault operator init -status
+  # - 0 - Vault is initialized
+  # - 2 - Vault is not initialized
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+    VAULT_TOKEN: "{{ transit_root_token.stdout }}"
+  register: vault_init_status
+  changed_when: false
+  ignore_errors: yes
+- name: Show Vault init status
+  debug: var=vault_init_status.stdout_lines  
+- name: Check if Vault sealed
+  command: vault status
+  # - 0 - unsealed
+  # - 1 - error
+  # - 2 - sealed
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+    VAULT_TOKEN: "{{ transit_root_token.stdout }}"
+  register: vault_seal_status
+  ignore_errors: yes
+  when: vault_init_status.rc == 0
+- name: Show Vault seal status
+  debug: var=vault_seal_status.stdout_lines
+- name: Create unseal directories
+  file:
+    path: "{{ output.folder }}/{{ output.vault_server }}/{{ output.unseal_keys }}"
+    state: directory
+  become: no  
+  delegate_to: localhost
+  when: vault_init_status.rc == 2
+- name: Create root key directories
+  file:
+    path: "{{ output.folder }}/{{ output.vault_server }}/{{ output.root_keys }}"
+    state: directory
+  become: no  
+  delegate_to: localhost
+  when: vault_init_status.rc == 2
+- name: Initialize the vault
+  command: vault operator init -key-shares={{ vault.key_shares }} -key-threshold={{ vault.key_threshold }}
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  register: vault_init_results
+  when: vault_init_status.rc == 2
+- name: Show initialize output
+  debug: var=vault_init_results
+  when: vault_init_status.rc == 2
+- name: Parse output of vault init and set init fact
+  set_fact:
+    vault_init_parsed: "{{ vault_init_results.stdout|from_json }}"
+  when: vault_init_status.rc == 2
+- name: Parse output of vault init and set custom fact
+  set_fact:
+    vault_init_parsed: '{ "status" : "Vault is already initialized" }'
+  when: vault_init_status.rc == 0
+- name: Write unseal keys to files
+  copy:
+    dest: "{{ output.folder }}/{{ output.vault_server }}/{{ output.unseal_keys }}/unseal_key_{{ item.0 }}"
+    content: "{{ item.1 }}"
+  with_indexed_items: "{{ vault_init_parsed.recovery_keys_hex }}"
+  delegate_to: localhost
+  when: vault_init_status.rc == 2
+- name: Write root token to file
+  copy:
+    content: "{{ vault_init_parsed.root_token }}"
+    dest: "{{ output.folder }}/{{ output.vault_server }}/{{ output.root_keys }}/rootkey"
+  delegate_to: localhost
+  when: vault_init_status.rc == 2
+- name: Reading unseal key contents
+  command: cat {{item}}
+  register: unseal_keys
+  with_fileglob: "{{ output.folder }}/{{ output.vault_server }}/{{ output.unseal_keys }}/*"
+  delegate_to: localhost
+  become: no
+  when: unseal_always
+- name: Unseal vault with unseal keys
+  command: vault operator unseal {{ item.stdout }}
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  with_items: "{{ unseal_keys.results }}"
+  when: unseal_always

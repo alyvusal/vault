@@ -1,0 +1,56 @@
+- name: Disable swap on boot
+  lineinfile:
+    path: /etc/fstab
+    regexp: 'swap\s+defaults\s+0\s+0'
+    state: absent
+- name: Disable swap now
+  command: swapoff --all
+  changed_when: False
+- name: Hard limit to 0 for every user so that the user cannot increase that limit in his own session
+  lineinfile:
+    path: /etc/security/limits.conf
+    regexp: 'hard    core'
+    line: '*                hard    core            0' 
+    insertbefore: '# End of file'
+- name: Ensure not to make any core dumps by setuid programs in future
+  lineinfile:
+    path: /etc/sysctl.d/90-suid_dumpable.conf
+    regexp: 'fs.suid_dumpable'
+    line: 'fs.suid_dumpable = 0' 
+    create: yes
+  notify: apply sysctl
+- name: Make soft limit and ensure to stop creation of core dumps for all users
+  lineinfile:
+    path: /etc/profile
+    regexp: 'ulimit -S -c 0'
+    line: 'ulimit -S -c 0 > /dev/null 2>&1' 
+  notify: reboot machine
+- name: Install firewalld
+  dnf:
+    name:
+      - firewalld 
+    state: installed
+- name: Start and enable firewalld service
+  systemd:
+    state: started
+    daemon_reload: yes
+    name: firewalld
+    enabled: yes
+    masked: no
+- name: Allow Vault ports on firewall 
+  firewalld:
+    port: "{{ item }}/tcp"
+    permanent: yes
+    immediate: yes
+    state: enabled
+  with_items:
+    - "{{ vault.api_port }}"
+    - "{{ vault.cluster_port }}"
+- name: Allow ssh service on firewall
+  firewalld:
+    service: "{{ item }}"
+    permanent: yes
+    immediate: yes
+    state: enabled
+  with_items:
+    - ssh                

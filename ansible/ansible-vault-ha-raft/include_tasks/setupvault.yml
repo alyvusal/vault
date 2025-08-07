@@ -1,0 +1,54 @@
+- name: Create Vault directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: vault
+    group: vault
+    mode: '0755'
+  with_items:
+    - "{{ vault.data_dir }}/data"
+    - "{{ vault.data_dir }}/tls"
+    - "{{ vault.config_dir }}"
+- name: Copy certificate
+  copy:
+    src: files/{{ item }}
+    dest: "{{ vault.data_dir }}/tls/{{ item }}"
+    owner: vault
+    group: vault
+    mode: '0644'
+    force: yes
+  with_items:
+    - "{{ vault.ca_name }}.{{ vault.cert_ext }}"
+    - "{{ vault.cert_name }}.{{ vault.cert_ext }}"
+  notify: restart vault
+- name: Copy certificate key
+  copy:
+    src: files/{{ vault.cert_name }}.{{ vault.cert_key_ext }}
+    dest: "{{ vault.data_dir }}/tls/{{ vault.cert_name }}.{{ vault.cert_key_ext }}"
+    owner: vault
+    group: vault
+    mode: '0600'
+    force: yes
+  notify: restart vault   
+- name: Reading Transit Engine root token
+  command: cat {{ output.folder }}/{{ output.transit_server }}/{{ output.root_keys }}/rootkey
+  register: transit_root_token
+  delegate_to: localhost
+  become: no
+- name: Copy Vault service config file
+  environment:
+    VAULT_TOKEN: "{{ transit_root_token.stdout }}"
+  template:
+    src: vault-rafdb.hcl.j2
+    dest: "{{ vault.config_dir }}/vault.hcl"
+    owner: vault
+    group: vault
+    mode: '0644'
+  when: vault.ha_db == "raft"  
+- name: Restart and enable vault service
+  systemd:
+    state: restarted
+    daemon_reload: yes
+    name: vault
+    enabled: yes
+    masked: no    

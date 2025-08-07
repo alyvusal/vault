@@ -1,0 +1,22 @@
+- name: Reading root token
+  command: cat {{ output.folder }}/{{ output.vault_server }}/{{ output.root_keys }}/rootkey
+  register: root_token
+  delegate_to: localhost
+  become: no
+- name: Vault login
+  command: vault login token={{ root_token.stdout }}
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "json" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+- name: List vault raft ha db peers
+  command: vault operator raft list-peers
+  environment:
+    VAULT_ADDR: "{{ protocol }}://{{ ansible_host }}:{{ vault.api_port }}"
+    VAULT_FORMAT: "table" # table, json, yaml
+    VAULT_CACERT: "{{ vault.data_dir }}/tls/{{ vault.cert_name}}.{{ vault.cert_ext }}"
+    VAULT_SKIP_VERIFY: "{{ skip_tls_verify }}"
+  register: vault_cluster_status
+- name: Show cluster status
+  debug: var=vault_cluster_status.stdout_lines

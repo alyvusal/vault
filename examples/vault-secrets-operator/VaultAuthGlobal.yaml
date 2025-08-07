@@ -1,0 +1,34 @@
+---
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuthGlobal
+metadata:
+  namespace: vso-example
+  name: vault-auth-global
+spec:
+  defaultAuthMethod: kubernetes
+  kubernetes:
+    audiences:
+    - vault
+    mount: kubernetes
+    namespace: example-ns
+    role: auth-role
+    serviceAccount: default
+    tokenExpirationSeconds: 600
+---
+# Explanation
+# The VaultAuthGlobal custom resource defines a default authentication method of kubernetes with the defaultAuthMethod field.
+# The VaultAuth custom resource inherits the global configuration by referencing the VaultAuthGlobal custom resource
+#   with the vaultAuthGlobalRef field.
+# The kubernetes.role field in the VaultAuth custom resource spec overrides the value of the corresponding field in the
+#   VaultAuthGlobal custom resource. All other fields are inherited from the VaultAuthGlobal custom resource
+#   spec.kubernetes field, e.g., audiences, mount, serviceAccount, namespace, etc.
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultAuth
+metadata:
+  namespace: vso-example
+  name: vault-auth
+spec:
+  vaultAuthGlobalRef:
+    name: vault-auth-global
+  kubernetes:
+    role: local-role

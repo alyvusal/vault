@@ -1,0 +1,43 @@
+# CLUSTER
+timezone: 'Asia/Baku'
+new_cluster: true
+host_interface_name: eth1
+unseal_always: true
+read_root_token_always: true
+disable_tls: 1
+protocol: "http"
+skip_tls_verify: true
+
+# VAULT
+vault:
+  version: "1.7.0-1"
+  leader_ip: "192.168.33.41"
+  transit_addr: "192.168.33.44"
+  clustername: "vault-cluster-0"
+  api_port: 8200
+  cluster_port: 8201
+  enterprise: false
+  cert_name: "vault"
+  ca_name: "tls"
+  cert_ext: "crt"
+  cert_key_ext: "key"
+  data_dir: "/opt/vault"
+  config_dir: "/etc/vault.d"
+  key_shares: 5
+  key_threshold: 3
+  ha_db: raft # raft, consul, mariadb
+  ui: "true"
+output:
+  folder: "output"
+  transit_server: "transit"
+  vault_server: "vault"
+  root_keys: "root_token"
+  unseal_keys: "unseal_keys"
+
+# CLEANUP
+hardclean: false
+
+# TEST
+test:
+  write_node: vault2
+  read_node: vault3

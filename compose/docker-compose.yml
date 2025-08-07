@@ -1,0 +1,28 @@
+version: "3.3"
+
+networks:
+  lab_backend:
+    external: true
+
+services:
+  vault:
+    # https://hub.docker.com/_/vault
+    image: vault
+    container_name: vault
+    hostname: vault
+    restart: unless-stopped
+    networks: [lab_backend]
+    env_file: [env.ini]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.vault.rule=Host(`vault-192.168.0.100.nip.io`)"
+      - "traefik.http.routers.vault.entrypoints=web"
+      - "traefik.http.services.vault.loadbalancer.server.port=8200"
+    cap_add:
+      - "IPC_LOCK"
+    command: "vault server -config=/vault/config"
+    volumes:
+      - ./config:/vault/config
+      - ./policies:/vault/policies
+      - /depo/docker/vault/data:/vault/data
+      - /depo/docker/vault/file:/vault/file
